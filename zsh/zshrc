@@ -1,5 +1,5 @@
-# ~/.zshrc — managed in ~/dotfiles
+# Shared zsh config, managed in ~/dotfiles. Loaded from your local ~/.zshrc.
 autoload -Uz compinit && compinit
 HISTSIZE=50000 SAVEHIST=50000 HISTFILE=~/.zsh_history
 setopt share_history hist_ignore_dups
-source "$HOME/dotfiles/shell/common.sh"
+source "${0:A:h}/../shell/common.sh"

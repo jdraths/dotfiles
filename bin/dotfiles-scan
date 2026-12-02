@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+# Scan the dotfiles repo for secrets and private info before it goes public.
+#   dotfiles-scan            scan staged changes (what the pre-commit hook runs)
+#   dotfiles-scan --all      scan every tracked file and all history
+#
+# Private words (your real name, emails, other usernames, hostnames, IPs) go in
+#   ~/.config/dotfiles/private-words   one regex per line, lives on this machine only
+set -uo pipefail
+cd "$(git rev-parse --show-toplevel)"
+WORDS="$HOME/.config/dotfiles/private-words"
+fail=0; red(){ printf '\033[1;31m%s\033[0m\n' "$*"; }
+
+if [ "${1:-}" = "--all" ]; then
+  content="$(git log --all -p --format='commit %h %an <%ae> %cn <%ce>')$(printf '\n'; git grep -h -I -e '' -- . )"
+  files="$(git log --all --name-only --format= | sort -u)"
+else
+  content="$(git diff --cached -U0 --no-color | grep -E '^\+' | grep -vE '^\+\+\+ ')"
+  content+=$'\n'"author $(git config user.name) <$(git config user.email)>"
+  files="$(git diff --cached --name-only --diff-filter=A)"
+fi
+
+# Strip addresses that are fine to publish
+content="$(printf '%s\n' "$content" | sed -E 's/[0-9]*\+?[A-Za-z0-9-]+@users\.noreply\.github\.com//g; s/[A-Za-z0-9._%+-]+@(example\.com|localhost|anthropic\.com)//g; s/git@github\.com//g')"
+
+check(){ # check <label> <regex>
+  local hits; hits="$(printf '%s\n' "$content" | grep -nE -i -- "$2" | head -5)"
+  if [ -n "$hits" ]; then red "✗ $1"; printf '%s\n' "$hits" | sed 's/^/    /' | cut -c1-160; fail=1; fi
+}
+
+# Secrets
+check "private key"            'BEGIN [A-Z ]*PRIVATE KEY'
+check "GitHub token"           '(ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}'
+check "Anthropic/OpenAI key"   'sk-(ant-)?[A-Za-z0-9_-]{20,}'
+check "AWS key"                'AKIA[0-9A-Z]{16}'
+check "Slack token"            'xox[abposr]-[A-Za-z0-9-]{10,}'
+check "Google API key"         'AIza[0-9A-Za-z_-]{35}'
+check "Tailscale auth key"     'tskey-[a-z]+-[A-Za-z0-9-]{10,}'
+check "bearer/basic auth"      'authorization:[[:space:]]*(bearer|basic)[[:space:]]+[A-Za-z0-9._~+/=-]{12,}'
+check "assigned secret"        '(password|passwd|secret|token|api_?key)[A-Za-z_]*[[:space:]]*[:=][[:space:]]*["'"'"']?[A-Za-z0-9/+_.-]{12,}'
+check "URL with credentials"   '[a-z]+://[^/[:space:]:@]+:[^/[:space:]@]+@'
+# Personal info
+check "email address (only GitHub noreply / example.com allowed)" \
+  '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}' 
+check "Tailscale/private IP"   '\b(100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])|10|192\.168|172\.(1[6-9]|2[0-9]|3[01]))\.[0-9]{1,3}\.[0-9]{1,3}\b'
+check "absolute home path"     '/(home|Users)/[A-Za-z0-9._-]+'
+if [ -s "$WORDS" ]; then
+  pat="$(grep -vE '^\s*(#|$)' "$WORDS" | paste -sd'|')"
+  [ -n "$pat" ] && check "word from your private-words list" "$pat"
+else
+  red "! $WORDS is missing or empty — add your real name, emails, other usernames, hostnames."
+  fail=1
+fi
+# Risky filenames
+bad="$(printf '%s\n' "$files" | grep -E -i '(^|/)(\.env|.*\.pem|.*\.key|id_[a-z0-9_]+|.*credentials.*|hosts\.yml|.*\.local)$')"
+[ -n "$bad" ] && { red "✗ sensitive-looking filename"; printf '    %s\n' $bad; fail=1; }
+
+if [ $fail -ne 0 ]; then
+  echo; red "Blocked. Remove the above, or if it's a false positive, adjust bin/dotfiles-scan."
+  echo "(Emergency bypass: git commit --no-verify — don't, on a public repo.)"; exit 1
+fi
+echo "dotfiles-scan: clean"

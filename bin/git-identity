@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Per-folder git identities. Every repo under a folder automatically commits
 # with that identity's name/email and pushes with its own SSH key.
-# Identity details are stored ONLY on this machine (~/.gitconfig.d/, ~/.gitconfig.local),
+# Identity details are stored ONLY on this machine (~/.gitconfig.d/, ~/.gitconfig),
 # never in the dotfiles repo.
 #
 #   git identity add <id> <folder>     set up an identity (prompts for name/email, makes SSH key)
@@ -9,7 +9,7 @@
 #   git identity list                  show configured identities
 #   git identity which                 show the identity in effect for the current repo
 set -euo pipefail
-CONF="$HOME/.gitconfig.d"; LOCAL="$HOME/.gitconfig.local"; mkdir -p "$CONF"
+CONF="$HOME/.gitconfig.d"; LOCAL="$HOME/.gitconfig"; mkdir -p "$CONF"
 usage(){ sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
 folder_of(){ git config -f "$CONF/$1" identity.folder || { echo "No identity '$1'. Run: git identity list" >&2; exit 1; }; }
 

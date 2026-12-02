@@ -1,2 +1,28 @@
+# ALLOWLIST: everything is ignored unless listed below.
+# A new file/folder won't be committed until you add a "!" line for it here.
+/*
+!/.gitignore
+!/.githooks/
+!/README.md
+!/LICENSE
+!/install.sh
+!/Brewfile
+!/bin/
+!/shell/
+!/zsh/
+!/git/
+!/micro/
+!/claude/
+# Never, even inside allowed folders:
 *.bak.*
 .DS_Store
+.env*
+*.local
+*.pem
+*.key
+*.p12
+id_*
+*_rsa*
+*_ed25519*
+hosts.yml
+*.log

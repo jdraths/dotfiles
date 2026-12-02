@@ -23,23 +23,54 @@ link(){ # link <file in repo> <target>
 
 do_links(){
   say "Linking config files"
+  # Files that OTHER programs write to (~/.gitconfig, ~/.zshrc, ~/.claude/settings.json)
+  # are NOT symlinked — they stay local and just load the repo's version. That way
+  # `git config --global`, installers, etc. can never write into this public repo.
   link shell/common.sh      "$HOME/.bash_aliases"     # Ubuntu's ~/.bashrc sources this
-  link zsh/zshrc            "$HOME/.zshrc"
-  link git/gitconfig        "$HOME/.gitconfig"
+  link git/gitconfig        "$HOME/.config/git/config"
   link micro/settings.json  "$HOME/.config/micro/settings.json"
   link micro/bindings.json  "$HOME/.config/micro/bindings.json"
   for f in "$DOT"/bin/*; do link "bin/$(basename "$f")" "$BIN/$(basename "$f")"; done
+  local_stub "$HOME/.zshrc" "source \"$DOT/zsh/zshrc\""
   if [ "$OS" = Darwin ] && ! grep -q bash_aliases "$HOME/.bash_profile" 2>/dev/null; then
     echo '[ -f ~/.bash_aliases ] && . ~/.bash_aliases' >> "$HOME/.bash_profile"
   fi
-  if [ ! -f "$HOME/.gitconfig.local" ] || ! git config -f "$HOME/.gitconfig.local" user.email >/dev/null; then
+  migrate_gitconfig
+  if ! git config -f "$HOME/.gitconfig" user.email >/dev/null; then
     if [ -t 0 ]; then
-      say "Your default git identity (stored only on this machine)"
+      say "Your default git identity (stored only on this machine, in ~/.gitconfig)"
       read -rp "  name: " n
       read -rp "  email (tip: GitHub noreply address keeps your real email private): " e
-      git config -f "$HOME/.gitconfig.local" user.name "$n"
-      git config -f "$HOME/.gitconfig.local" user.email "$e"
+      git config -f "$HOME/.gitconfig" user.name "$n"
+      git config -f "$HOME/.gitconfig" user.email "$e"
     else echo "  (no terminal: skipped git identity, re-run ./install.sh links)"; fi
+  fi
+  # Privacy guard for this repo: pre-commit scan + your private-words list
+  git -C "$DOT" config core.hooksPath .githooks
+  local words="$HOME/.config/dotfiles/private-words"
+  if [ ! -s "$words" ]; then
+    mkdir -p "$(dirname "$words")"
+    printf '# One regex per line. Commits to ~/dotfiles containing any of these are blocked.\n# Add: real name, personal emails, other GitHub usernames, hostnames, employer...\n' > "$words"
+    echo "  created $words — add your private words to it (micro $words)"
+  fi
+}
+
+# Write a small local file that loads the repo version, keeping local additions.
+local_stub(){ # local_stub <file> <line>
+  local f="$1" line="$2"
+  if [ -L "$f" ]; then rm "$f"; fi                     # replace old symlink setups
+  grep -qF "$line" "$f" 2>/dev/null && return
+  { echo "# Local to this machine (not in dotfiles). Installers may append below safely."; echo "$line"; cat "$f" 2>/dev/null || true; } > "$f.tmp"
+  mv "$f.tmp" "$f"
+  echo "  wrote $f"
+}
+
+# Older layout symlinked ~/.gitconfig and used ~/.gitconfig.local; fold into a real ~/.gitconfig.
+migrate_gitconfig(){
+  if [ -L "$HOME/.gitconfig" ]; then rm "$HOME/.gitconfig"; echo "  ~/.gitconfig is now a local file"; fi
+  if [ -f "$HOME/.gitconfig.local" ]; then
+    cat "$HOME/.gitconfig.local" >> "$HOME/.gitconfig" && rm "$HOME/.gitconfig.local"
+    echo "  merged ~/.gitconfig.local into ~/.gitconfig"
   fi
 }
 
@@ -112,8 +143,16 @@ do_python(){
 }
 
 do_claude(){
+  # Merged as a copy, not symlinked: Claude Code writes to this file, and those
+  # writes (env vars, project paths) must never land in the public repo.
   say "Claude Code settings (pre-approved read-only commands)"
-  link claude/settings.json "$HOME/.claude/settings.json"
+  local f="$HOME/.claude/settings.json" cur; mkdir -p "$HOME/.claude"
+  cur="$(cat "$f" 2>/dev/null || echo '{}')"          # also reads through an old symlink
+  printf '%s' "$cur" | jq -s '.[0] as $mine | .[1] as $repo | $repo * $mine
+      | .permissions.allow = ((($mine.permissions.allow // []) + ($repo.permissions.allow // [])) | unique)' \
+      - "$DOT/claude/settings.json" > "$f.tmp"
+  rm -f "$f" && mv "$f.tmp" "$f"                       # replaces a symlink with a real file
+  echo "  merged into $f"
 }
 
 do_tailscale(){

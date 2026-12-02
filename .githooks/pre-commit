@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# Blocks commits containing secrets or private info. See bin/dotfiles-scan.
+exec "$(git rev-parse --show-toplevel)/bin/dotfiles-scan"

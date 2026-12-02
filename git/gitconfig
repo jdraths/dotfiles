@@ -1,7 +1,7 @@
-# Managed in ~/dotfiles. Your name/email and per-folder identities live in
-# ~/.gitconfig.local (untracked) — see `git identity`.
-[include]
-	path = ~/.gitconfig.local
+# Shared git defaults, managed in ~/dotfiles (installed at ~/.config/git/config).
+# Your name/email and per-folder identities live in ~/.gitconfig, which is local
+# to each machine and loaded after this file — `git config --global` writes there,
+# never into this repo.
 [init]
 	defaultBranch = main
 [pull]

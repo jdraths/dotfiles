@@ -22,7 +22,7 @@ Run just one part: `./install.sh links` · `./install.sh node python` · etc.
 | `node`     | Node LTS via [fnm](https://github.com/Schniz/fnm) — auto-switches per project `.nvmrc` |
 | `python`   | [uv](https://docs.astral.sh/uv/) |
 | `tailscale`| [Tailscale](https://tailscale.com): reach this machine from your laptop/phone anywhere, no open ports. Prompts a login URL |
-| `claude`   | Claude Code settings with pre-approved read-only commands — review `claude/settings.json` first |
+| `claude`   | Merges pre-approved read-only commands into your Claude Code settings — review `claude/settings.json` first |
 | `harden`   | *(optional, Linux)* firewall allowing only SSH, disables SSH passwords |
 | `docker`   | *(optional, Linux)* Docker + docker group |
 
@@ -65,10 +65,23 @@ git identity which                    # check who you are in the current repo
 ```
 
 Every repo under `~/code/work/` then commits and pushes as that account automatically.
-Identity details stay on the machine (`~/.gitconfig.local`, `~/.gitconfig.d/`), not in this repo.
+Identity details stay on the machine (`~/.gitconfig`, `~/.gitconfig.d/`), not in this repo.
+
+## Privacy (this repo is public)
+
+Nothing machine-specific or private is ever stored here:
+
+- **Local files, not symlinks**, for anything other programs write to: `~/.gitconfig` (your identity,
+  `git config --global`), `~/.zshrc` (installers append here), `~/.claude/settings.json`.
+  They load the shared config from this repo, so writes stay on the machine.
+- **Allowlist `.gitignore`**: new files aren't committed unless you add them to `.gitignore` explicitly.
+- **Pre-commit scan** (`bin/dotfiles-scan`) blocks secrets, tokens, keys, non-noreply emails, private IPs,
+  home paths, and anything in `~/.config/dotfiles/private-words` (your own list, kept off GitHub).
+  Run `dotfiles-scan --all` to audit everything including history.
+- GitHub secret scanning + push protection are on for the repo.
 
 ## Customizing
 
-- Machine-only shell tweaks: `~/.shell.local` (untracked)
+- Machine-only shell tweaks and secrets/API keys: `~/.shell.local` (never in the repo)
 - Shared aliases/functions: `shell/common.sh`
 - Mac apps: `Brewfile`
