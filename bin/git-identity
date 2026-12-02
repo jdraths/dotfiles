@@ -4,25 +4,48 @@
 # Identity details are stored ONLY on this machine (~/.gitconfig.d/, ~/.gitconfig),
 # never in the dotfiles repo.
 #
-#   git identity add <id> <folder>     set up an identity (prompts for name/email, makes SSH key)
-#   git identity clone <id> <owner/repo>   clone a GitHub repo into <folder> as that identity
-#   git identity list                  show configured identities
-#   git identity which                 show the identity in effect for the current repo
+#   git identity add <id> <folder>          new identity for a folder, or add another folder to <id>
+#   git identity check <folder> [--fix]     who each repo under <folder> commits as; --fix removes
+#                                           per-repo overrides so the folder identity applies
+#   git identity clone <id> <owner/repo>    clone a GitHub repo into <id>'s first folder
+#   git identity list                       show configured identities and folders
+#   git identity which                      identity in effect for the current repo
 set -euo pipefail
 CONF="$HOME/.gitconfig.d"; LOCAL="$HOME/.gitconfig"; mkdir -p "$CONF"
-usage(){ sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
-folder_of(){ git config -f "$CONF/$1" identity.folder || { echo "No identity '$1'. Run: git identity list" >&2; exit 1; }; }
+usage(){ sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
+bold(){ printf '\033[1m%s\033[0m\n' "$*"; }
+abspath(){ mkdir -p "$1"; (cd "$1" && pwd -P); }
+
+add_folder(){ # add_folder <id> <dir/>
+  local f="$CONF/$1" dir="$2"
+  git config -f "$f" --get-all identity.folder | grep -qxF "$dir" || git config -f "$f" --add identity.folder "$dir"
+  git config -f "$LOCAL" --replace-all "includeIf.gitdir:$dir.path" "$f"
+  echo "Repos under $dir now use '$1'."
+}
 
 case "${1:-}" in
 add)
-  id="${2:?id}"; dir="${3:?folder}"; mkdir -p "$dir"; dir="$(cd "$dir" && pwd)/"
+  id="${2:?id}"; dir="$(abspath "${3:?folder}")/"; f="$CONF/$id"
+  if [ -f "$f" ]; then
+    echo "Identity '$id' exists ($(git config -f "$f" user.name) <$(git config -f "$f" user.email)>) — adding folder."
+    add_folder "$id" "$dir"
+    echo "Check existing repos there with: git identity check ${3}"
+    exit 0
+  fi
   read -rp "Git name for '$id': " name
   read -rp "Git email for '$id' (tip: use the GitHub noreply address): " email
-  mkdir -p -m 700 "$HOME/.ssh"; key="$HOME/.ssh/id_ed25519_$id"
-  [ -f "$key" ] || ssh-keygen -t ed25519 -C "$email" -f "$key" -N ""
+  read -rp "Existing SSH private key for this account (e.g. ~/.ssh/anon_rsa), or Enter to create one: " key
+  key="${key/#\~/$HOME}"
+  if [ -z "$key" ]; then
+    mkdir -p -m 700 "$HOME/.ssh"; key="$HOME/.ssh/id_ed25519_$id"
+    [ -f "$key" ] || ssh-keygen -t ed25519 -C "$email" -f "$key" -N ""
+    newkey=1
+  else
+    [ -f "$key" ] || { echo "No such key: $key"; exit 1; }
+    [ -f "$key.pub" ] || ssh-keygen -y -f "$key" > "$key.pub"
+    newkey=0
+  fi
   read -rp "Sign commits with this SSH key? [y/N] " sign
-  f="$CONF/$id"
-  git config -f "$f" identity.folder "$dir"
   git config -f "$f" user.name "$name"
   git config -f "$f" user.email "$email"
   git config -f "$f" core.sshCommand "ssh -i $key -o IdentitiesOnly=yes"
@@ -32,21 +55,52 @@ add)
     git config -f "$f" user.signingkey "$key.pub"
     git config -f "$f" commit.gpgsign true
   fi
-  git config -f "$LOCAL" --replace-all "includeIf.gitdir:$dir.path" "$f"
-  echo; echo "Done. Repos under $dir now use '$id'."
-  echo "Add this public key to that GitHub account (Settings > SSH keys$( [[ "$sign" =~ ^[Yy] ]] && echo ', as both Authentication AND Signing key')):"
-  echo; cat "$key.pub"
+  add_folder "$id" "$dir"
+  echo
+  if [ "$newkey" = 1 ] || [[ "$sign" =~ ^[Yy] ]]; then
+    what=""; [ "$newkey" = 1 ] && what="Authentication key"
+    [[ "$sign" =~ ^[Yy] ]] && what="${what:+$what AND }Signing key"
+    echo "Add this public key to that GitHub account (Settings > SSH keys) as: $what"
+    echo; cat "$key.pub"; echo
+  fi
+  echo "Test:  ssh -i $key -o IdentitiesOnly=yes -T git@github.com"
+  echo "Existing repos in that folder:  git identity check ${3}"
+  ;;
+check)
+  root="$(abspath "${2:?folder}")"; fix=0; [ "${3:-}" = "--fix" ] && fix=1; n=0; bad=0
+  while IFS= read -r g; do
+    r="$(dirname "$g")"; n=$((n+1))
+    over="$(git -C "$r" config --local --get-regexp '^(user\.(name|email|signingkey)|commit\.gpgsign|gpg\.format|core\.sshcommand)$' || true)"
+    eff="$(git -C "$r" config user.name) <$(git -C "$r" config user.email)>"
+    url="$(git -C "$r" remote get-url origin 2>/dev/null || echo 'no remote')"
+    printf '%-40s %s\n   %s\n' "${r#"$root"/}" "$eff" "$url"
+    if [ -n "$over" ]; then
+      bad=$((bad+1))
+      if [ $fix = 1 ]; then
+        for k in user.name user.email user.signingkey commit.gpgsign gpg.format core.sshCommand; do
+          git -C "$r" config --local --unset-all "$k" 2>/dev/null || true
+        done
+        echo "   fixed → now: $(git -C "$r" config user.name) <$(git -C "$r" config user.email)>"
+      else
+        echo "   ⚠ per-repo overrides (folder identity ignored for these):"; printf '%s\n' "$over" | sed 's/^/      /'
+      fi
+    fi
+  done < <(find "$root" -maxdepth 4 -name .git -not -path '*/node_modules/*' 2>/dev/null | sort)
+  echo; echo "$n repos, $bad with per-repo overrides$([ $fix = 1 ] && echo ' (removed)')."
+  [ $bad -gt 0 ] && [ $fix = 0 ] && echo "Run: git identity check ${2} --fix"
+  exit 0
   ;;
 clone)
-  id="${2:?id}"; repo="${3:?owner/repo}"; dir="$(folder_of "$id")"
-  key="$(git config -f "$CONF/$id" core.sshCommand)"
+  id="${2:?id}"; repo="${3:?owner/repo}"; f="$CONF/$id"
+  [ -f "$f" ] || { echo "No identity '$id'. Run: git identity list" >&2; exit 1; }
+  dir="$(git config -f "$f" --get-all identity.folder | head -1)"
   repo="${repo#https://github.com/}"; repo="${repo%.git}"
-  cd "$dir" && git -c core.sshCommand="$key" clone "git@github.com:$repo.git"
+  cd "$dir" && git -c core.sshCommand="$(git config -f "$f" core.sshCommand)" clone "git@github.com:$repo.git"
   ;;
 list)
   for f in "$CONF"/*; do [ -f "$f" ] || continue
-    printf '%-10s %-40s %s <%s>\n' "$(basename "$f")" "$(git config -f "$f" identity.folder)" \
-      "$(git config -f "$f" user.name)" "$(git config -f "$f" user.email)"; done ;;
+    bold "$(basename "$f")  $(git config -f "$f" user.name) <$(git config -f "$f" user.email)>"
+    git config -f "$f" --get-all identity.folder | sed 's/^/   /'; done ;;
 which)
   echo "name:  $(git config user.name)"; echo "email: $(git config user.email)"
   echo "ssh:   $(git config core.sshCommand || echo default)"; echo "sign:  $(git config commit.gpgsign || echo false)" ;;

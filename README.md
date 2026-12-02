@@ -74,7 +74,11 @@ Have a work and a personal GitHub account? Give each a folder:
 git identity add work ~/code/work     # prompts for name/email, creates an SSH key
 git identity clone work org/repo      # clones into ~/code/work as that identity
 git identity which                    # check who you are in the current repo
+git identity add work ~/old-projects  # add another folder to an existing identity
+git identity check ~/old-projects     # see who each existing repo commits as (--fix removes per-repo overrides)
 ```
+
+Already have an SSH key registered on that account? `git identity add` lets you reuse it instead of making a new one.
 
 Every repo under `~/code/work/` then commits and pushes as that account automatically.
 Identity details stay on the machine (`~/.gitconfig`, `~/.gitconfig.d/`), not in this repo.
