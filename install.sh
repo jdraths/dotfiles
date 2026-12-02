@@ -79,7 +79,20 @@ do_packages(){
     say "Homebrew packages"
     has brew || /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
     eval "$(/opt/homebrew/bin/brew shellenv 2>/dev/null || /usr/local/bin/brew shellenv)"
-    brew bundle --file="$DOT/Brewfile"
+    # Skip apps you already installed outside Homebrew (brew would refuse and stop the install)
+    local bf; bf="$(mktemp)"
+    while IFS= read -r line; do
+      if [[ "$line" =~ ^cask\ \"([^\"]+)\" ]]; then
+        local app; app="$(brew info --cask --json=v2 "${BASH_REMATCH[1]}" 2>/dev/null | jq -r '.casks[0].artifacts[]?.app?[0]? // empty' | head -1)"
+        if [ -n "$app" ] && [ -e "/Applications/$app" ] && ! brew list --cask "${BASH_REMATCH[1]}" >/dev/null 2>&1; then
+          echo "  $app already installed — leaving it alone"; continue
+        fi
+      fi
+      echo "$line"
+    done < "$DOT/Brewfile" > "$bf"
+    # --no-upgrade: never change versions of things you already have
+    brew bundle --no-upgrade --file="$bf" || echo "  some Homebrew items failed (see above) — continuing"
+    rm -f "$bf"
   else
     say "apt packages (asks for your sudo password)"
     sudo apt-get update -qq
@@ -112,7 +125,10 @@ up_to_date(){ has "$1" && "$1" --version 2>/dev/null | grep -qF "$(latest_tag "$
 
 do_tools(){
   say "gh, lazygit, yazi, micro (installs or updates to latest)"
-  if [ "$OS" = Darwin ]; then brew install gh lazygit yazi micro; return; fi
+  if [ "$OS" = Darwin ]; then
+    local p; for p in gh lazygit yazi micro; do has "$p" || brew install "$p"; done
+    return
+  fi
   local a64 f d
   case "$(uname -m)" in x86_64) a64=0;; aarch64|arm64) a64=1;; *) echo "unsupported arch"; return 1;; esac
   if up_to_date gh cli/cli; then echo "  gh: up to date"; else
@@ -136,11 +152,14 @@ do_node(){
     curl -fsSL https://fnm.vercel.app/install | bash -s -- --skip-shell
   fi
   export PATH="$HOME/.local/share/fnm:$PATH"; eval "$(fnm env --shell bash)"
-  fnm install --lts && fnm default lts-latest
+  fnm install --lts
+  # Only set a default if you don't have one — never switch an existing setup's Node
+  if fnm list | grep -q 'default'; then echo "  keeping your existing default: $(fnm list | grep default | awk '{print $2}')"
+  else fnm default lts-latest; fi
   # Node 25+ no longer bundles corepack (pnpm/yarn shims) — install it explicitly
   eval "$(fnm env --shell bash)"
-  has corepack || npm install -g --silent corepack
-  corepack enable
+  if has pnpm || has yarn; then echo "  pnpm/yarn already installed — leaving them alone"
+  else has corepack || npm install -g --silent corepack; corepack enable || true; fi
 }
 
 do_python(){
@@ -164,8 +183,8 @@ do_claude(){
 do_tailscale(){
   say "Tailscale (private network between your machines)"
   if [ "$OS" = Darwin ]; then
-    brew install --cask tailscale-app
-    echo "  Open the Tailscale app from Applications and log in."
+    if [ -e /Applications/Tailscale.app ] || has tailscale; then echo "  already installed"
+    else brew install --cask tailscale-app; echo "  Open the Tailscale app from Applications and log in."; fi
     return
   fi
   has tailscale || curl -fsSL https://tailscale.com/install.sh | sh   # official script; uses sudo
