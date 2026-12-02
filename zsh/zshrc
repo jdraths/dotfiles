@@ -3,3 +3,4 @@ autoload -Uz compinit && compinit
 HISTSIZE=50000 SAVEHIST=50000 HISTFILE=~/.zsh_history
 setopt share_history hist_ignore_dups
 source "${0:A:h}/../shell/common.sh"
+typeset -U path   # drop duplicate PATH entries (old configs often add the same dirs)
