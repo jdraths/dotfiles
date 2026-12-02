@@ -16,15 +16,15 @@ alias ll='ls -alF' la='ls -A'
 alias dot='cd ~/dotfiles'
 alias c='claude'
 
-# ---- Claude session limit: memory is the bottleneck, so cap concurrent sessions.
-# Change per machine in ~/.shell.local, e.g.  export CLAUDE_MAX_SESSIONS=8
+# ---- Claude session limit: unlimited by default. On memory-constrained machines,
+# cap concurrent sessions per machine in ~/.shell.local, e.g.  export CLAUDE_MAX_SESSIONS=5
 # Bypass once with:  claude --force
 claude() {
-  local max="${CLAUDE_MAX_SESSIONS:-5}" pids n force=0 avail
+  local max="${CLAUDE_MAX_SESSIONS:-0}" pids n force=0 avail
   [ "${1:-}" = "--force" ] && { force=1; shift; }
   case "${1:-}" in -p|--print|-v|--version|-h|--help|update|doctor|mcp|config) command claude "$@"; return ;; esac
   pids="$(pgrep -x -u "$(id -u)" claude)"; n=$(printf '%s' "$pids" | grep -c .)
-  if [ "$n" -ge "$max" ] && [ $force -eq 0 ]; then
+  if [ "$max" -gt 0 ] && [ "$n" -ge "$max" ] && [ $force -eq 0 ]; then
     printf '\033[33m✋ %s Claude sessions already running (limit %s):\033[0m\n' "$n" "$max"
     for p in $pids; do
       printf '   pid %-7s %5s MB  %s\n' "$p" "$(( $(ps -o rss= -p "$p") / 1024 ))" \
