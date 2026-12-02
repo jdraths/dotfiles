@@ -4,24 +4,41 @@
 # note -a <text>  append a timestamped line to today's note (no editor)
 # note -s <text>  search all notes
 # note -l         list notes, newest first
-# note -p         sync: commit all notes, pull from and push to GitHub
+# note -p         sync now (normally automatic)
+#
+# Syncing is automatic when ~/notes is a git repo with a remote: pulls before opening,
+# pushes after closing / appending. Offline is fine — it catches up next time.
+# Disable with NOTE_SYNC=0.
 set -euo pipefail
 D="${NOTES_DIR:-$HOME/notes}"; mkdir -p "$D/daily"
+export GIT_SSH_COMMAND="${GIT_SSH_COMMAND:-ssh} -o ConnectTimeout=4 -o BatchMode=yes"
+OFFLINE=0
+
+can_sync(){ [ "$OFFLINE" = 0 ] && [ "${NOTE_SYNC:-1}" != 0 ] && git -C "$D" rev-parse --git-dir >/dev/null 2>&1 && git -C "$D" remote get-url origin >/dev/null 2>&1; }
+pull(){ # bring in other machines' changes; never leave the repo mid-rebase
+  can_sync || return 0
+  git -C "$D" add -A
+  git -C "$D" diff --cached --quiet || git -C "$D" commit -q -m "notes: $(date '+%F %H:%M') from $(hostname -s)"
+  if ! git -C "$D" pull -q --rebase >/dev/null 2>&1; then
+    if [ -d "$D/.git/rebase-merge" ] || [ -d "$D/.git/rebase-apply" ]; then
+      git -C "$D" rebase --abort
+      echo "⚠ notes: couldn't auto-merge with another machine's edits. Nothing lost — fix with: cd $D && git pull --rebase" >&2
+    else OFFLINE=1; echo "(notes: offline, will sync later)" >&2; fi
+    return 1
+  fi
+}
+sync(){ can_sync || return 0; pull && { git -C "$D" push -q 2>/dev/null || echo "(notes: offline, will sync later)" >&2; }; }
+edit(){ pull || true; micro "$1"; sync || true; }
 today="$D/daily/$(date +%F).md"
 new_daily(){ [ -f "$today" ] || printf '# %s\n\n' "$(date '+%A %F')" > "$today"; }
 case "${1:-}" in
-  "")      new_daily; exec micro "$today" ;;
-  -h|--help) sed -n '2,8p' "$0" | sed 's/^# //' ;;
-  -p)      cd "$D"
-           git rev-parse --git-dir >/dev/null 2>&1 || { echo "$D isn't a git repo yet (see: ./install.sh notes)"; exit 1; }
-           git add -A
-           git diff --cached --quiet || git commit -q -m "notes: $(date '+%F %H:%M') from $(hostname -s)"
-           if git remote get-url origin >/dev/null 2>&1; then
-             git pull -q --rebase --autostash && git push -q && echo "notes synced ($(git log -1 --format=%h))"
-           else echo "committed locally (no remote)"; fi ;;
+  "")      pull || true; new_daily; micro "$today"; sync || true ;;
+  -h|--help) sed -n '2,/^set -e/p' "$0" | grep '^#' | sed 's/^# \{0,1\}//' ;;
+  -p)      can_sync || { echo "$D isn't a git repo with a remote yet (see: ./install.sh notes)"; exit 1; }
+           sync && echo "notes synced ($(git -C "$D" log -1 --format=%h))" ;;
   -l)      cd "$D" && ls -t $(find . -type f ! -name '.*') ;;
   -s)      shift; if command -v rg >/dev/null; then rg -n -i "$*" "$D"; else grep -rni "$*" "$D"; fi ;;
-  -a)      shift; new_daily; echo "- $(date +%H:%M) $*" >> "$today"; echo "added to $today" ;;
+  -a)      shift; pull || true; new_daily; echo "- $(date +%H:%M) $*" >> "$today"; echo "added to $today"; sync || true ;;
   *)       # exact path, else an existing file with any extension, else a new .md
            if [ -f "$D/$1" ]; then f="$D/$1"
            else
@@ -31,5 +48,5 @@ case "${1:-}" in
                echo "Several notes match '$1':"; printf '  %s\n' "${matches[@]#$D/}"; exit 1
              else f="$D/${1%.md}.md"; fi
            fi
-           mkdir -p "$(dirname "$f")"; exec micro "$f" ;;
+           mkdir -p "$(dirname "$f")"; edit "$f" ;;
 esac
