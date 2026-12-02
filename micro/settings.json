@@ -1,0 +1,12 @@
+{
+    "autosave": 5,
+    "colorscheme": "simple",
+    "mkparents": true,
+    "savecursor": true,
+    "saveundo": true,
+    "softwrap": true,
+    "wordwrap": true,
+    "tabstospaces": true,
+    "tabsize": 2,
+    "ft:markdown": { "spell": false }
+}

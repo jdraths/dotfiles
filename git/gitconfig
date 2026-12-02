@@ -1,0 +1,19 @@
+# Managed in ~/dotfiles. Your name/email and per-folder identities live in
+# ~/.gitconfig.local (untracked) — see `git identity`.
+[include]
+	path = ~/.gitconfig.local
+[init]
+	defaultBranch = main
+[pull]
+	rebase = true
+[push]
+	autoSetupRemote = true
+[fetch]
+	prune = true
+[rerere]
+	enabled = true
+[core]
+	editor = micro
+[alias]
+	wt = worktree
+	id = identity

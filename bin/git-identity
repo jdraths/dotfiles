@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# Per-folder git identities. Every repo under a folder automatically commits
+# with that identity's name/email and pushes with its own SSH key.
+# Identity details are stored ONLY on this machine (~/.gitconfig.d/, ~/.gitconfig.local),
+# never in the dotfiles repo.
+#
+#   git identity add <id> <folder>     set up an identity (prompts for name/email, makes SSH key)
+#   git identity clone <id> <owner/repo>   clone a GitHub repo into <folder> as that identity
+#   git identity list                  show configured identities
+#   git identity which                 show the identity in effect for the current repo
+set -euo pipefail
+CONF="$HOME/.gitconfig.d"; LOCAL="$HOME/.gitconfig.local"; mkdir -p "$CONF"
+usage(){ sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
+folder_of(){ git config -f "$CONF/$1" identity.folder || { echo "No identity '$1'. Run: git identity list" >&2; exit 1; }; }
+
+case "${1:-}" in
+add)
+  id="${2:?id}"; dir="${3:?folder}"; mkdir -p "$dir"; dir="$(cd "$dir" && pwd)/"
+  read -rp "Git name for '$id': " name
+  read -rp "Git email for '$id' (tip: use the GitHub noreply address): " email
+  mkdir -p -m 700 "$HOME/.ssh"; key="$HOME/.ssh/id_ed25519_$id"
+  [ -f "$key" ] || ssh-keygen -t ed25519 -C "$email" -f "$key" -N ""
+  read -rp "Sign commits with this SSH key? [y/N] " sign
+  f="$CONF/$id"
+  git config -f "$f" identity.folder "$dir"
+  git config -f "$f" user.name "$name"
+  git config -f "$f" user.email "$email"
+  git config -f "$f" core.sshCommand "ssh -i $key -o IdentitiesOnly=yes"
+  git config -f "$f" url."git@github.com:".insteadOf "https://github.com/"
+  if [[ "$sign" =~ ^[Yy] ]]; then
+    git config -f "$f" gpg.format ssh
+    git config -f "$f" user.signingkey "$key.pub"
+    git config -f "$f" commit.gpgsign true
+  fi
+  git config -f "$LOCAL" --replace-all "includeIf.gitdir:$dir.path" "$f"
+  echo; echo "Done. Repos under $dir now use '$id'."
+  echo "Add this public key to that GitHub account (Settings > SSH keys$( [[ "$sign" =~ ^[Yy] ]] && echo ', as both Authentication AND Signing key')):"
+  echo; cat "$key.pub"
+  ;;
+clone)
+  id="${2:?id}"; repo="${3:?owner/repo}"; dir="$(folder_of "$id")"
+  key="$(git config -f "$CONF/$id" core.sshCommand)"
+  repo="${repo#https://github.com/}"; repo="${repo%.git}"
+  cd "$dir" && git -c core.sshCommand="$key" clone "git@github.com:$repo.git"
+  ;;
+list)
+  for f in "$CONF"/*; do [ -f "$f" ] || continue
+    printf '%-10s %-40s %s <%s>\n' "$(basename "$f")" "$(git config -f "$f" identity.folder)" \
+      "$(git config -f "$f" user.name)" "$(git config -f "$f" user.email)"; done ;;
+which)
+  echo "name:  $(git config user.name)"; echo "email: $(git config user.email)"
+  echo "ssh:   $(git config core.sshCommand || echo default)"; echo "sign:  $(git config commit.gpgsign || echo false)" ;;
+*) usage ;;
+esac

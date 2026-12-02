@@ -1,0 +1,158 @@
+#!/usr/bin/env bash
+# Set up this machine. Safe to re-run.
+#
+#   ./install.sh                 everything in the default list below
+#   ./install.sh links node      only the sections you name
+#
+# Default:  links packages tui node python tailscale claude
+# Optional: harden (Linux: firewall + key-only SSH)   docker (Linux)
+set -euo pipefail
+DOT="$(cd "$(dirname "$0")" && pwd)"
+BIN="$HOME/.local/bin"; mkdir -p "$BIN"
+OS="$(uname -s)"   # Linux | Darwin
+say(){ printf '\n\033[1;34m==> %s\033[0m\n' "$*"; }
+has(){ command -v "$1" >/dev/null; }
+
+link(){ # link <file in repo> <target>
+  local src="$DOT/$1" dst="$2"
+  mkdir -p "$(dirname "$dst")"
+  [ "$(readlink "$dst" 2>/dev/null)" = "$src" ] && return
+  if [ -e "$dst" ] || [ -L "$dst" ]; then mv "$dst" "$dst.bak.$(date +%s)"; echo "  backed up old $dst"; fi
+  ln -s "$src" "$dst"; echo "  linked $dst"
+}
+
+do_links(){
+  say "Linking config files"
+  link shell/common.sh      "$HOME/.bash_aliases"     # Ubuntu's ~/.bashrc sources this
+  link zsh/zshrc            "$HOME/.zshrc"
+  link git/gitconfig        "$HOME/.gitconfig"
+  link micro/settings.json  "$HOME/.config/micro/settings.json"
+  link micro/bindings.json  "$HOME/.config/micro/bindings.json"
+  for f in "$DOT"/bin/*; do link "bin/$(basename "$f")" "$BIN/$(basename "$f")"; done
+  if [ "$OS" = Darwin ] && ! grep -q bash_aliases "$HOME/.bash_profile" 2>/dev/null; then
+    echo '[ -f ~/.bash_aliases ] && . ~/.bash_aliases' >> "$HOME/.bash_profile"
+  fi
+  if [ ! -f "$HOME/.gitconfig.local" ] || ! git config -f "$HOME/.gitconfig.local" user.email >/dev/null; then
+    if [ -t 0 ]; then
+      say "Your default git identity (stored only on this machine)"
+      read -rp "  name: " n
+      read -rp "  email (tip: GitHub noreply address keeps your real email private): " e
+      git config -f "$HOME/.gitconfig.local" user.name "$n"
+      git config -f "$HOME/.gitconfig.local" user.email "$e"
+    else echo "  (no terminal: skipped git identity, re-run ./install.sh links)"; fi
+  fi
+}
+
+do_packages(){
+  if [ "$OS" = Darwin ]; then
+    say "Homebrew packages"
+    has brew || /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+    eval "$(/opt/homebrew/bin/brew shellenv 2>/dev/null || /usr/local/bin/brew shellenv)"
+    brew bundle --file="$DOT/Brewfile"
+  else
+    say "apt packages (asks for your sudo password)"
+    sudo apt-get update -qq
+    sudo apt-get install -y build-essential git curl unzip jq ripgrep fd-find btop tmux zsh gh
+    [ -e "$BIN/fd" ] || ln -s "$(command -v fdfind)" "$BIN/fd"
+    has micro || (cd "$BIN" && curl -fsSL https://getmic.ro | bash)
+  fi
+}
+
+# Download a GitHub release asset into a temp dir and verify its sha256
+# against GitHub's recorded digest. Prints the temp dir path.
+gh_fetch(){ # gh_fetch <owner/repo> <asset-regex>
+  local api="https://api.github.com/repos/$1/releases/latest" json url name sum tmp
+  json="$(curl -fsSL "$api")"
+  read -r name url sum < <(printf '%s' "$json" | python3 -c '
+import json,re,sys
+for a in json.load(sys.stdin)["assets"]:
+    if re.fullmatch(sys.argv[1], a["name"]):
+        print(a["name"], a["browser_download_url"], (a.get("digest") or "").removeprefix("sha256:")); break
+' "$2")
+  [ -n "${url:-}" ] || { echo "no asset matching $2 in $1" >&2; return 1; }
+  tmp="$(mktemp -d)"; curl -fsSL -o "$tmp/$name" "$url"
+  if [ -n "$sum" ]; then echo "$sum  $tmp/$name" | sha256sum -c --quiet - >&2 || return 1
+  else echo "  warning: no checksum published for $name" >&2; fi
+  echo "$tmp/$name"
+}
+
+do_tui(){
+  say "lazygit + yazi"
+  if [ "$OS" = Darwin ]; then brew install lazygit yazi; return; fi
+  local arch f d; case "$(uname -m)" in x86_64) arch=x86_64;; aarch64|arm64) arch=arm64;; *) echo "unsupported arch"; return 1;; esac
+  if ! has lazygit; then
+    f="$(gh_fetch jesseduffield/lazygit "lazygit_.*_linux_${arch}\\.tar\\.gz")"
+    tar -xzf "$f" -C "$(dirname "$f")" lazygit && install -m755 "$(dirname "$f")/lazygit" "$BIN/lazygit"
+  fi
+  if ! has yazi; then
+    [ "$arch" = arm64 ] && arch=aarch64
+    f="$(gh_fetch sxyazi/yazi "yazi-${arch}-unknown-linux-gnu\\.zip")"; d="$(dirname "$f")"
+    python3 -m zipfile -e "$f" "$d"
+    install -m755 "$d"/yazi-*/yazi "$d"/yazi-*/ya "$BIN/"
+  fi
+  lazygit --version | head -1; yazi --version
+}
+
+do_node(){
+  say "Node LTS via fnm"
+  if ! has fnm && [ ! -x "$HOME/.local/share/fnm/fnm" ]; then
+    curl -fsSL https://fnm.vercel.app/install | bash -s -- --skip-shell
+  fi
+  export PATH="$HOME/.local/share/fnm:$PATH"; eval "$(fnm env --shell bash)"
+  fnm install --lts && fnm default lts-latest
+  # Node 25+ no longer bundles corepack (pnpm/yarn shims) — install it explicitly
+  eval "$(fnm env --shell bash)"
+  has corepack || npm install -g --silent corepack
+  corepack enable
+}
+
+do_python(){
+  say "Python tooling (uv)"
+  has uv || curl -LsSf https://astral.sh/uv/install.sh | env UV_NO_MODIFY_PATH=1 sh
+}
+
+do_claude(){
+  say "Claude Code settings (pre-approved read-only commands)"
+  link claude/settings.json "$HOME/.claude/settings.json"
+}
+
+do_tailscale(){
+  say "Tailscale (private network between your machines)"
+  if [ "$OS" = Darwin ]; then
+    brew install --cask tailscale-app
+    echo "  Open the Tailscale app from Applications and log in."
+    return
+  fi
+  has tailscale || curl -fsSL https://tailscale.com/install.sh | sh   # official script; uses sudo
+  if tailscale status >/dev/null 2>&1; then
+    echo "  already connected as $(tailscale status --self --peers=false | awk '{print $2}')"
+  else
+    echo "  Open the URL below to add this machine to your tailnet:"
+    sudo tailscale up
+  fi
+  echo "  This machine: $(tailscale ip -4 2>/dev/null | head -1)   (ssh $USER@$(hostname) works from your other tailnet devices)"
+}
+
+do_harden(){
+  [ "$OS" = Linux ] || { echo "harden is Linux-only"; return; }
+  say "Firewall (SSH only) + key-only SSH login"
+  [ -s "$HOME/.ssh/authorized_keys" ] || { echo "No ~/.ssh/authorized_keys — refusing (would lock you out)."; return 1; }
+  sudo apt-get install -y ufw
+  sudo ufw allow OpenSSH && sudo ufw --force enable
+  printf 'PasswordAuthentication no\nKbdInteractiveAuthentication no\n' | sudo tee /etc/ssh/sshd_config.d/10-hardening.conf >/dev/null
+  sudo systemctl reload ssh
+}
+
+do_docker(){
+  [ "$OS" = Linux ] || { echo "On Mac, install Docker Desktop or OrbStack."; return; }
+  say "Docker"
+  has docker || curl -fsSL https://get.docker.com | sudo sh
+  sudo usermod -aG docker "$USER"; echo "  log out and back in for docker group to apply"
+}
+
+[ $# -eq 0 ] && set -- links packages tui node python tailscale claude
+for s in "$@"; do
+  declare -F "do_$s" >/dev/null || { echo "Unknown section: $s"; sed -n '2,8p' "$0"; exit 1; }
+  "do_$s"
+done
+say "All set. Open a new terminal (or: exec \$SHELL)."

@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# note            open today's note  (~/notes/daily/YYYY-MM-DD.md)
+# note <name>     open/create ~/notes/<name>.md   (subfolders ok: note work/ideas)
+# note -a <text>  append a timestamped line to today's note (no editor)
+# note -s <text>  search all notes
+# note -l         list notes, newest first
+set -euo pipefail
+D="${NOTES_DIR:-$HOME/notes}"; mkdir -p "$D/daily"
+today="$D/daily/$(date +%F).md"
+new_daily(){ [ -f "$today" ] || printf '# %s\n\n' "$(date '+%A %F')" > "$today"; }
+case "${1:-}" in
+  "")      new_daily; exec micro "$today" ;;
+  -h|--help) sed -n '2,7p' "$0" | sed 's/^# //' ;;
+  -l)      cd "$D" && ls -t $(find . -name '*.md') ;;
+  -s)      shift; if command -v rg >/dev/null; then rg -n -i "$*" "$D"; else grep -rni "$*" "$D"; fi ;;
+  -a)      shift; new_daily; echo "- $(date +%H:%M) $*" >> "$today"; echo "added to $today" ;;
+  *)       f="$D/${1%.md}.md"; mkdir -p "$(dirname "$f")"; exec micro "$f" ;;
+esac
