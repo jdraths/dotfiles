@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # note            open today's note  (~/notes/daily/YYYY-MM-DD.md)
-# note <name>     open/create ~/notes/<name>.md   (subfolders ok: note work/ideas)
+# note <name>     open ~/notes/<name> (any extension) or create <name>.md   (subfolders ok)
 # note -a <text>  append a timestamped line to today's note (no editor)
 # note -s <text>  search all notes
 # note -l         list notes, newest first
@@ -11,8 +11,17 @@ new_daily(){ [ -f "$today" ] || printf '# %s\n\n' "$(date '+%A %F')" > "$today";
 case "${1:-}" in
   "")      new_daily; exec micro "$today" ;;
   -h|--help) sed -n '2,7p' "$0" | sed 's/^# //' ;;
-  -l)      cd "$D" && ls -t $(find . -name '*.md') ;;
+  -l)      cd "$D" && ls -t $(find . -type f ! -name '.*') ;;
   -s)      shift; if command -v rg >/dev/null; then rg -n -i "$*" "$D"; else grep -rni "$*" "$D"; fi ;;
   -a)      shift; new_daily; echo "- $(date +%H:%M) $*" >> "$today"; echo "added to $today" ;;
-  *)       f="$D/${1%.md}.md"; mkdir -p "$(dirname "$f")"; exec micro "$f" ;;
+  *)       # exact path, else an existing file with any extension, else a new .md
+           if [ -f "$D/$1" ]; then f="$D/$1"
+           else
+             matches=("$D/$1".*)
+             if [ ${#matches[@]} -eq 1 ] && [ -f "${matches[0]}" ]; then f="${matches[0]}"
+             elif [ ${#matches[@]} -gt 1 ] && [ -f "${matches[0]}" ]; then
+               echo "Several notes match '$1':"; printf '  %s\n' "${matches[@]#$D/}"; exit 1
+             else f="$D/${1%.md}.md"; fi
+           fi
+           mkdir -p "$(dirname "$f")"; exec micro "$f" ;;
 esac
