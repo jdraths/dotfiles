@@ -79,13 +79,20 @@ do_packages(){
     say "Homebrew packages"
     has brew || /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
     eval "$(/opt/homebrew/bin/brew shellenv 2>/dev/null || /usr/local/bin/brew shellenv)"
-    # Skip apps you already installed outside Homebrew (brew would refuse and stop the install)
-    local bf; bf="$(mktemp)"
+    # Skip anything you already have from elsewhere (Apple's git, a standalone uv, manually
+    # installed apps...) — otherwise brew installs a second copy alongside it.
+    local bf line name cmd app; bf="$(mktemp)"
     while IFS= read -r line; do
-      if [[ "$line" =~ ^cask\ \"([^\"]+)\" ]]; then
-        local app; app="$(brew info --cask --json=v2 "${BASH_REMATCH[1]}" 2>/dev/null | jq -r '.casks[0].artifacts[]?.app?[0]? // empty' | head -1)"
-        if [ -n "$app" ] && [ -e "/Applications/$app" ] && ! brew list --cask "${BASH_REMATCH[1]}" >/dev/null 2>&1; then
-          echo "  $app already installed — leaving it alone"; continue
+      if [[ "$line" =~ ^brew\ \"([^\"]+)\" ]]; then
+        name="${BASH_REMATCH[1]}"; case "$name" in ripgrep) cmd=rg;; *) cmd="$name";; esac
+        if has "$cmd" && ! brew list --formula "$name" >/dev/null 2>&1; then
+          echo "  $name: already installed ($(command -v "$cmd")) — leaving it alone"; continue
+        fi
+      elif [[ "$line" =~ ^cask\ \"([^\"]+)\" ]]; then
+        name="${BASH_REMATCH[1]}"
+        app="$(brew info --cask --json=v2 "$name" 2>/dev/null | jq -r '.casks[0].artifacts[]?.app?[0]? // empty' | head -1)"
+        if [ -n "$app" ] && [ -e "/Applications/$app" ] && ! brew list --cask "$name" >/dev/null 2>&1; then
+          echo "  $app: already installed — leaving it alone"; continue
         fi
       fi
       echo "$line"
@@ -152,6 +159,8 @@ do_node(){
     curl -fsSL https://fnm.vercel.app/install | bash -s -- --skip-shell
   fi
   export PATH="$HOME/.local/share/fnm:$PATH"; eval "$(fnm env --shell bash)"
+  # An old shell config may set this; Node 25+ has no bundled corepack, so it makes installs fail
+  export FNM_COREPACK_ENABLED=false
   fnm install --lts
   # Only set a default if you don't have one — never switch an existing setup's Node
   if fnm list | grep -q 'default'; then echo "  keeping your existing default: $(fnm list | grep default | awk '{print $2}')"
