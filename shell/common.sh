@@ -58,5 +58,15 @@ case "$(uname -s)" in
   Darwin) alias brave='open -a "Brave Browser"' ;;
 esac
 
+# ---- upkeep reminders (interactive shells only, silent unless something is due)
+_upkeep_nag() {
+  [ -f /var/run/reboot-required ] && printf '\033[33m⚠ Restart needed for updates — run "sudo reboot" when agents are idle.\033[0m\n'
+  local f="$HOME/.local/state/dotfiles/last-maint" now; now="$(date +%s)"
+  [ -f "$f" ] || { mkdir -p "${f%/*}"; echo "$now" > "$f"; }   # start the clock on first run
+  [ $(( (now - $(cat "$f")) / 86400 )) -ge 90 ] && printf '\033[33m🔧 90 days since last upkeep — run "maint".\033[0m\n'
+  return 0
+}
+case $- in *i*) _upkeep_nag ;; esac
+
 # ---- machine-specific, untracked overrides
 [ -f "$HOME/.shell.local" ] && . "$HOME/.shell.local"

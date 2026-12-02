@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# maint — routine upkeep. Run when your terminal reminds you (about every 90 days).
+#   system packages · gh/lazygit/yazi/micro · uv · Node LTS · dotfiles pull · restart check
+set -euo pipefail
+DOT="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
+STATE="$HOME/.local/state/dotfiles"; mkdir -p "$STATE"
+say(){ printf '\n\033[1;34m==> %s\033[0m\n' "$*"; }
+
+say "Pull latest dotfiles"
+if [ -z "$(git -C "$DOT" status --porcelain)" ]; then git -C "$DOT" pull --ff-only -q && echo "  up to date with GitHub"
+else echo "  skipped: ~/dotfiles has uncommitted changes"; fi
+
+if [ "$(uname -s)" = Darwin ]; then
+  say "Homebrew"; brew update -q && brew upgrade && brew cleanup -q
+else
+  say "System packages (sudo)"; sudo apt-get update -qq && sudo apt-get full-upgrade -y && sudo apt-get autoremove -y
+fi
+"$DOT/install.sh" tools node 2>&1 | grep -vE 'All set|^$'
+say "uv"; uv self update -q 2>/dev/null && uv --version || echo "  (managed by brew)"
+
+date +%s > "$STATE/last-maint"
+say "Done — next reminder in 90 days."
+if [ -f /var/run/reboot-required ]; then
+  printf '\n\033[1;33m⚠ A restart is needed to finish updates. When no agents are running:  sudo reboot\033[0m\n'
+fi

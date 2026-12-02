@@ -17,8 +17,8 @@ Run just one part: `./install.sh links` · `./install.sh node python` · etc.
 | Section    | What it does |
 |------------|--------------|
 | `links`    | Symlinks shell, git, micro configs and `bin/` scripts into place |
-| `packages` | Ubuntu: apt (gh, ripgrep, fd, btop, tmux, zsh, micro) · Mac: Homebrew + `Brewfile` (incl. Rectangle) |
-| `tui`      | [lazygit](https://github.com/jesseduffield/lazygit) and [yazi](https://yazi-rs.github.io) (Linux: verified GitHub release binaries, no sudo) |
+| `packages` | Ubuntu: apt (ripgrep, fd, btop, tmux, zsh, build tools) · Mac: Homebrew + `Brewfile` (incl. Rectangle) |
+| `tools`    | Latest gh, [lazygit](https://github.com/jesseduffield/lazygit), [yazi](https://yazi-rs.github.io), [micro](https://micro-editor.github.io) (Linux: checksum-verified GitHub releases, no sudo; re-run to update) |
 | `node`     | Node LTS via [fnm](https://github.com/Schniz/fnm) — auto-switches per project `.nvmrc` |
 | `python`   | [uv](https://docs.astral.sh/uv/) |
 | `tailscale`| [Tailscale](https://tailscale.com): reach this machine from your laptop/phone anywhere, no open ports. Prompts a login URL |
@@ -53,6 +53,12 @@ Run just one part: `./install.sh links` · `./install.sh node python` · etc.
 | `y` | yazi file browser with previews; quitting leaves your shell in that folder |
 
 **Python**: `mvenv` create `.venv` · `avenv` activate · `dvenv` deactivate
+
+## Upkeep
+
+Security updates install automatically. For everything else, run **`maint`** when your terminal
+reminds you (every 90 days, or when a restart is needed). It updates system packages, gh/lazygit/yazi/micro,
+uv, Node LTS, and pulls the latest dotfiles.
 
 ## Multiple git identities
 

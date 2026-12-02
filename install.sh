@@ -4,7 +4,7 @@
 #   ./install.sh                 everything in the default list below
 #   ./install.sh links node      only the sections you name
 #
-# Default:  links packages tui node python tailscale claude
+# Default:  links packages tools node python tailscale claude
 # Optional: harden (Linux: firewall + key-only SSH)   docker (Linux)
 set -euo pipefail
 DOT="$(cd "$(dirname "$0")" && pwd)"
@@ -83,9 +83,8 @@ do_packages(){
   else
     say "apt packages (asks for your sudo password)"
     sudo apt-get update -qq
-    sudo apt-get install -y build-essential git curl unzip jq ripgrep fd-find btop tmux zsh gh
+    sudo apt-get install -y build-essential git curl unzip jq ripgrep fd-find btop tmux zsh
     [ -e "$BIN/fd" ] || ln -s "$(command -v fdfind)" "$BIN/fd"
-    has micro || (cd "$BIN" && curl -fsSL https://getmic.ro | bash)
   fi
 }
 
@@ -107,22 +106,29 @@ for a in json.load(sys.stdin)["assets"]:
   echo "$tmp/$name"
 }
 
-do_tui(){
-  say "lazygit + yazi"
-  if [ "$OS" = Darwin ]; then brew install lazygit yazi; return; fi
-  local arch f d; case "$(uname -m)" in x86_64) arch=x86_64;; aarch64|arm64) arch=arm64;; *) echo "unsupported arch"; return 1;; esac
-  if ! has lazygit; then
-    f="$(gh_fetch jesseduffield/lazygit "lazygit_.*_linux_${arch}\\.tar\\.gz")"
-    tar -xzf "$f" -C "$(dirname "$f")" lazygit && install -m755 "$(dirname "$f")/lazygit" "$BIN/lazygit"
-  fi
-  if ! has yazi; then
-    [ "$arch" = arm64 ] && arch=aarch64
-    f="$(gh_fetch sxyazi/yazi "yazi-${arch}-unknown-linux-gnu\\.zip")"; d="$(dirname "$f")"
-    python3 -m zipfile -e "$f" "$d"
-    install -m755 "$d"/yazi-*/yazi "$d"/yazi-*/ya "$BIN/"
-  fi
-  lazygit --version | head -1; yazi --version
+latest_tag(){ curl -fsSL "https://api.github.com/repos/$1/releases/latest" | jq -r .tag_name | sed 's/^v//'; }
+# up_to_date <cmd> <owner/repo>: true if <cmd> exists and its --version mentions the latest release
+up_to_date(){ has "$1" && "$1" --version 2>/dev/null | grep -qF "$(latest_tag "$2")"; }
+
+do_tools(){
+  say "gh, lazygit, yazi, micro (installs or updates to latest)"
+  if [ "$OS" = Darwin ]; then brew install gh lazygit yazi micro; return; fi
+  local a64 f d
+  case "$(uname -m)" in x86_64) a64=0;; aarch64|arm64) a64=1;; *) echo "unsupported arch"; return 1;; esac
+  if up_to_date gh cli/cli; then echo "  gh: up to date"; else
+    f="$(gh_fetch cli/cli "gh_.*_linux_$([ $a64 = 1 ] && echo arm64 || echo amd64)\\.tar\\.gz")"; d="$(dirname "$f")"
+    tar -xzf "$f" -C "$d" && install -m755 "$d"/gh_*/bin/gh "$BIN/gh"; fi
+  if up_to_date lazygit jesseduffield/lazygit; then echo "  lazygit: up to date"; else
+    f="$(gh_fetch jesseduffield/lazygit "lazygit_.*_linux_$([ $a64 = 1 ] && echo arm64 || echo x86_64)\\.tar\\.gz")"
+    tar -xzf "$f" -C "$(dirname "$f")" lazygit && install -m755 "$(dirname "$f")/lazygit" "$BIN/lazygit"; fi
+  if up_to_date yazi sxyazi/yazi; then echo "  yazi: up to date"; else
+    f="$(gh_fetch sxyazi/yazi "yazi-$([ $a64 = 1 ] && echo aarch64 || echo x86_64)-unknown-linux-gnu\\.zip")"; d="$(dirname "$f")"
+    python3 -m zipfile -e "$f" "$d" && install -m755 "$d"/yazi-*/yazi "$d"/yazi-*/ya "$BIN/"; fi
+  if up_to_date micro zyedidia/micro; then echo "  micro: up to date"; else
+    (cd "$BIN" && curl -fsSL https://getmic.ro | bash >/dev/null); fi
+  echo "  installed: gh $(gh --version | awk 'NR==1{print $3}'), lazygit $(lazygit --version | grep -oE '(^|, )version=[^,]+' | head -1 | cut -d= -f2), yazi $(yazi --version | awk '/Version/{print $2}'), micro $(micro --version | awk 'NR==1{print $2}')"
 }
+do_tui(){ do_tools; }   # old name
 
 do_node(){
   say "Node LTS via fnm"
@@ -189,7 +195,7 @@ do_docker(){
   sudo usermod -aG docker "$USER"; echo "  log out and back in for docker group to apply"
 }
 
-[ $# -eq 0 ] && set -- links packages tui node python tailscale claude
+[ $# -eq 0 ] && set -- links packages tools node python tailscale claude
 for s in "$@"; do
   declare -F "do_$s" >/dev/null || { echo "Unknown section: $s"; sed -n '2,8p' "$0"; exit 1; }
   "do_$s"
