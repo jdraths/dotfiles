@@ -52,6 +52,10 @@ Run just one part: `./install.sh links` · `./install.sh node python` · etc.
 | `lg` | lazygit — changed files, diffs, stage, commit, branches. `?` shows keys |
 | `y` | yazi file browser with previews; quitting leaves your shell in that folder |
 
+**Claude sessions**: `claude` refuses to start a 6th concurrent session (memory is the limit) and lists
+the running ones by project. Change the cap per machine with `export CLAUDE_MAX_SESSIONS=8` in `~/.shell.local`;
+bypass once with `claude --force`.
+
 **Python**: `mvenv` create `.venv` · `avenv` activate · `dvenv` deactivate
 
 ## Upkeep

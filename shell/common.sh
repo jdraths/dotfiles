@@ -16,6 +16,30 @@ alias ll='ls -alF' la='ls -A'
 alias dot='cd ~/dotfiles'
 alias c='claude'
 
+# ---- Claude session limit: memory is the bottleneck, so cap concurrent sessions.
+# Change per machine in ~/.shell.local, e.g.  export CLAUDE_MAX_SESSIONS=8
+# Bypass once with:  claude --force
+claude() {
+  local max="${CLAUDE_MAX_SESSIONS:-5}" pids n force=0 avail
+  [ "${1:-}" = "--force" ] && { force=1; shift; }
+  case "${1:-}" in -p|--print|-v|--version|-h|--help|update|doctor|mcp|config) command claude "$@"; return ;; esac
+  pids="$(pgrep -x -u "$(id -u)" claude)"; n=$(printf '%s' "$pids" | grep -c .)
+  if [ "$n" -ge "$max" ] && [ $force -eq 0 ]; then
+    printf '\033[33m✋ %s Claude sessions already running (limit %s):\033[0m\n' "$n" "$max"
+    for p in $pids; do
+      printf '   pid %-7s %5s MB  %s\n' "$p" "$(( $(ps -o rss= -p "$p") / 1024 ))" \
+        "$(readlink "/proc/$p/cwd" 2>/dev/null || lsof -a -p "$p" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p')"
+    done
+    echo "   Finish or close one first, or run: claude --force"
+    return 1
+  fi
+  if [ -r /proc/meminfo ]; then
+    avail=$(awk '/MemAvailable/{print int($2/1024)}' /proc/meminfo)
+    [ "$avail" -lt 1024 ] && printf '\033[33m⚠ Only %s MB RAM free — this session may slow everything down.\033[0m\n' "$avail"
+  fi
+  command claude "$@"
+}
+
 # ---- TUI tools
 alias lg='lazygit'
 # y: browse files with yazi; when you quit, your shell cd's to where you ended up
