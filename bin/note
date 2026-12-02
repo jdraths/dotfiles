@@ -4,13 +4,21 @@
 # note -a <text>  append a timestamped line to today's note (no editor)
 # note -s <text>  search all notes
 # note -l         list notes, newest first
+# note -p         sync: commit all notes, pull from and push to GitHub
 set -euo pipefail
 D="${NOTES_DIR:-$HOME/notes}"; mkdir -p "$D/daily"
 today="$D/daily/$(date +%F).md"
 new_daily(){ [ -f "$today" ] || printf '# %s\n\n' "$(date '+%A %F')" > "$today"; }
 case "${1:-}" in
   "")      new_daily; exec micro "$today" ;;
-  -h|--help) sed -n '2,7p' "$0" | sed 's/^# //' ;;
+  -h|--help) sed -n '2,8p' "$0" | sed 's/^# //' ;;
+  -p)      cd "$D"
+           git rev-parse --git-dir >/dev/null 2>&1 || { echo "$D isn't a git repo yet (see: ./install.sh notes)"; exit 1; }
+           git add -A
+           git diff --cached --quiet || git commit -q -m "notes: $(date '+%F %H:%M') from $(hostname -s)"
+           if git remote get-url origin >/dev/null 2>&1; then
+             git pull -q --rebase --autostash && git push -q && echo "notes synced ($(git log -1 --format=%h))"
+           else echo "committed locally (no remote)"; fi ;;
   -l)      cd "$D" && ls -t $(find . -type f ! -name '.*') ;;
   -s)      shift; if command -v rg >/dev/null; then rg -n -i "$*" "$D"; else grep -rni "$*" "$D"; fi ;;
   -a)      shift; new_daily; echo "- $(date +%H:%M) $*" >> "$today"; echo "added to $today" ;;

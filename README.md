@@ -23,6 +23,7 @@ Run just one part: `./install.sh links` · `./install.sh node python` · etc.
 | `python`   | [uv](https://docs.astral.sh/uv/) |
 | `tailscale`| [Tailscale](https://tailscale.com): reach this machine from your laptop/phone anywhere, no open ports. Prompts a login URL |
 | `claude`   | Merges pre-approved read-only commands into your Claude Code settings — review `claude/settings.json` first |
+| `notes`    | Clones your private `<you>/notes` GitHub repo into `~/notes` (needs `gh auth login` first) |
 | `harden`   | *(optional, Linux)* firewall allowing only SSH, disables SSH passwords |
 | `docker`   | *(optional, Linux)* Docker + docker group |
 
@@ -37,6 +38,7 @@ Run just one part: `./install.sh links` · `./install.sh node python` · etc.
 | `note ideas` | `~/notes/ideas.md` (any name, subfolders ok) |
 | `note -a call bob` | append a timestamped line without opening the editor |
 | `note -s term` / `note -l` | search / list |
+| `note -p` | sync notes with your private GitHub repo (also runs during `maint`) |
 
 **Git**
 
@@ -62,7 +64,7 @@ bypass once with `claude --force`.
 
 Security updates install automatically. For everything else, run **`maint`** when your terminal
 reminds you (every 90 days, or when a restart is needed). It updates system packages, gh/lazygit/yazi/micro,
-uv, Node LTS, and pulls the latest dotfiles.
+uv, Node LTS, pulls the latest dotfiles, and syncs your notes.
 
 ## Multiple git identities
 

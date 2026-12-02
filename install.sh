@@ -4,7 +4,7 @@
 #   ./install.sh                 everything in the default list below
 #   ./install.sh links node      only the sections you name
 #
-# Default:  links packages tools node python tailscale claude
+# Default:  links packages tools node python tailscale claude notes
 # Optional: harden (Linux: firewall + key-only SSH)   docker (Linux)
 set -euo pipefail
 DOT="$(cd "$(dirname "$0")" && pwd)"
@@ -178,6 +178,30 @@ do_tailscale(){
   echo "  This machine: $(tailscale ip -4 2>/dev/null | head -1)   (ssh $USER@$(hostname) works from your other tailnet devices)"
 }
 
+do_notes(){
+  # Clones your private <github-user>/notes repo into ~/notes (override: NOTES_REPO=owner/repo)
+  say "Notes (private GitHub repo)"
+  local d="${NOTES_DIR:-$HOME/notes}" repo
+  if [ -d "$d/.git" ]; then echo "  $d already set up"; return; fi
+  has gh && gh auth status >/dev/null 2>&1 || { echo "  skipped: log in first (gh auth login), then ./install.sh notes"; return; }
+  repo="${NOTES_REPO:-$(gh api user -q .login)/notes}"
+  gh repo view "$repo" >/dev/null 2>&1 || { echo "  skipped: no repo $repo"; return; }
+  if [ -d "$d" ] && [ -n "$(ls -A "$d")" ]; then
+    # Merge: GitHub copy + local-only files. Same name, different content -> keep both.
+    local tmp f rel; tmp="$(mktemp -d)"; gh repo clone "$repo" "$tmp/notes" -- -q
+    (cd "$d" && find . -type f ! -path './.git/*') | while read -r rel; do
+      f="$tmp/notes/$rel"; mkdir -p "$(dirname "$f")"
+      if [ ! -e "$f" ]; then cp -p "$d/$rel" "$f"
+      elif ! cmp -s "$d/$rel" "$f"; then cp -p "$d/$rel" "${f%.*}.from-$(hostname -s).${f##*.}"; fi
+    done
+    mv "$d" "$d.bak.$(date +%s)" && mv "$tmp/notes" "$d"
+    (cd "$d" && git add -A && { git diff --cached --quiet || git commit -q -m "notes: merge from $(hostname -s)"; })
+    echo "  merged your existing notes with $repo (old folder kept as $d.bak.*). Run 'note -p' to upload."
+  else
+    gh repo clone "$repo" "$d" -- -q && echo "  cloned $repo into $d"
+  fi
+}
+
 do_harden(){
   [ "$OS" = Linux ] || { echo "harden is Linux-only"; return; }
   say "Firewall (SSH only) + key-only SSH login"
@@ -195,7 +219,7 @@ do_docker(){
   sudo usermod -aG docker "$USER"; echo "  log out and back in for docker group to apply"
 }
 
-[ $# -eq 0 ] && set -- links packages tools node python tailscale claude
+[ $# -eq 0 ] && set -- links packages tools node python tailscale claude notes
 for s in "$@"; do
   declare -F "do_$s" >/dev/null || { echo "Unknown section: $s"; sed -n '2,8p' "$0"; exit 1; }
   "do_$s"

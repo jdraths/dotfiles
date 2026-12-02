@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # maint — routine upkeep. Run when your terminal reminds you (about every 90 days).
-#   system packages · gh/lazygit/yazi/micro · uv · Node LTS · dotfiles pull · restart check
+#   system packages · gh/lazygit/yazi/micro · uv · Node LTS · dotfiles pull · notes sync · restart check
 set -euo pipefail
 DOT="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
 STATE="$HOME/.local/state/dotfiles"; mkdir -p "$STATE"
@@ -17,6 +17,8 @@ else
 fi
 "$DOT/install.sh" tools node 2>&1 | grep -vE 'All set|^$'
 say "uv"; uv self update -q 2>/dev/null && uv --version || echo "  (managed by brew)"
+
+if [ -d "${NOTES_DIR:-$HOME/notes}/.git" ]; then say "Sync notes"; "$DOT/bin/note" -p || true; fi
 
 date +%s > "$STATE/last-maint"
 say "Done — next reminder in 90 days."
