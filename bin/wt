@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+# wt — git worktree helper. Worktrees live as siblings of the repo
+# (../<repo>-worktrees/<branch>) so repo-root tooling never scans into them.
+# Since `git worktree` only checks out tracked files, this also copies any
+# untracked .env-style file found in the repo into the new worktree, so
+# local secrets/DB creds are there from the start.
+set -euo pipefail
+
+REPO_ROOT="$(git rev-parse --show-toplevel)"
+REPO_NAME="$(basename "$REPO_ROOT")"
+WORKTREE_ROOT="$(dirname "$REPO_ROOT")/${REPO_NAME}-worktrees"
+
+usage() {
+  cat <<EOF
+Usage:
+  wt new <branch> [base-ref]   Create (or attach to) a worktree for <branch>,
+                                 branching from [base-ref] (default: main) if
+                                 <branch> doesn't exist yet. Copies in any
+                                 untracked .env-style files from the repo.
+  wt rm <branch> [-f]          Remove the worktree for <branch> (and prompt
+                                 to delete the branch too). -f forces removal
+                                 even with uncommitted changes.
+  wt ls                        List all worktrees.
+EOF
+}
+
+copy_env_files() {
+  local dest="$1" f rel
+  while IFS= read -r -d '' f; do
+    rel="${f#"$REPO_ROOT"/}"
+    git -C "$REPO_ROOT" ls-files --error-unmatch -- "$rel" >/dev/null 2>&1 && continue  # tracked (e.g. .env.example) — skip
+    mkdir -p "$dest/$(dirname "$rel")"
+    cp "$f" "$dest/$rel"
+    echo "Copied $rel -> $dest/$rel"
+  done < <(find "$REPO_ROOT" \
+      \( -name node_modules -o -name .venv -o -name venv -o -name .git -o -name dist -o -name build -o -name .next -o -name __pycache__ \) -prune -o \
+      -type f \( -iname '.env' -o -iname '.env.*' -o -iname '*.env' \) -print0)
+}
+
+cmd_new() {
+  local branch="${1:?usage: wt new <branch> [base-ref]}"
+  local base="${2:-main}"
+  local path="$WORKTREE_ROOT/$branch"
+  mkdir -p "$WORKTREE_ROOT"
+
+  if git -C "$REPO_ROOT" show-ref --verify --quiet "refs/heads/$branch"; then
+    git -C "$REPO_ROOT" worktree add "$path" "$branch"
+  else
+    git -C "$REPO_ROOT" worktree add "$path" -b "$branch" "$base"
+  fi
+
+  copy_env_files "$path"
+
+  echo ""
+  echo "Worktree ready: $path"
+  echo "  cd $path"
+}
+
+cmd_rm() {
+  local branch="${1:?usage: wt rm <branch> [-f]}"
+  shift || true
+  local path="$WORKTREE_ROOT/$branch"
+  [[ -d "$path" ]] || { echo "No worktree directory at $path" >&2; exit 1; }
+
+  git -C "$REPO_ROOT" worktree remove "$path" "$@"
+
+  if git -C "$REPO_ROOT" show-ref --verify --quiet "refs/heads/$branch"; then
+    read -r -p "Delete local branch '$branch' too? [y/N] " yn
+    [[ "$yn" =~ ^[Yy]$ ]] && git -C "$REPO_ROOT" branch -D "$branch"
+  fi
+}
+
+cmd_ls() {
+  git -C "$REPO_ROOT" worktree list
+}
+
+case "${1:-}" in
+  new) shift; cmd_new "$@" ;;
+  rm)  shift; cmd_rm "$@" ;;
+  ls)  shift; cmd_ls "$@" ;;
+  *) usage; exit 1 ;;
+esac
