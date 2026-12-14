@@ -24,9 +24,11 @@ Usage:
   wt env [path]                 Copy untracked .env-style files from the repo
                                  into [path] (default: current directory).
                                  Useful for a worktree opened some other way.
-  wt rm <branch> [-f]          Remove the worktree for <branch> (and prompt
-                                 to delete the branch too). -f forces removal
-                                 even with uncommitted changes.
+  wt rm <branch|path|dir> [-f] Remove a worktree -- by branch name, its path,
+                                 or its directory's basename, however it was
+                                 created (wt, herdr, or plain git). Prompts to
+                                 delete the branch too. -f forces removal even
+                                 with uncommitted changes.
   wt ls                        List all worktrees.
 EOF
 }
@@ -78,15 +80,50 @@ cmd_env() {
   copy_env_files "$(cd "$dest" && pwd)"
 }
 
+# Looks up a worktree by path, branch name, or directory basename, however it
+# was created (wt, herdr's own flow, or plain `git worktree add` anywhere) --
+# `wt rm` can't assume ${WORKTREE_ROOT}/<branch> since only wt-created ones
+# live there. Prints the match's "path<TAB>branch" (branch empty if detached).
+find_worktree() {
+  local query="$1" cand_path="" cand_branch=""
+  while IFS= read -r line; do
+    case "$line" in
+      "worktree "*) cand_path="${line#worktree }"; cand_branch="" ;;
+      "branch refs/heads/"*)
+        cand_branch="${line#branch refs/heads/}"
+        if [[ "$cand_path" == "$query" || "$cand_branch" == "$query" || "$(basename "$cand_path")" == "$query" ]]; then
+          printf '%s\t%s\n' "$cand_path" "$cand_branch"
+          return 0
+        fi
+        ;;
+      "")
+        # detached-HEAD worktree (no "branch" line) -- only a path/basename match applies
+        if [[ -n "$cand_path" && ( "$cand_path" == "$query" || "$(basename "$cand_path")" == "$query" ) ]]; then
+          printf '%s\t\n' "$cand_path"
+          return 0
+        fi
+        ;;
+    esac
+  done < <(git -C "$REPO_ROOT" worktree list --porcelain; echo)
+  return 1
+}
+
 cmd_rm() {
-  local branch="${1:?usage: wt rm <branch> [-f]}"
+  local query="${1:?usage: wt rm <branch|path|dir-name> [-f]}"
   shift || true
-  local path="$WORKTREE_ROOT/$branch"
-  [[ -d "$path" ]] || { echo "No worktree directory at $path" >&2; exit 1; }
+
+  local match path branch
+  if ! match="$(find_worktree "$query")"; then
+    echo "No worktree matches '$query'. Known worktrees:" >&2
+    git -C "$REPO_ROOT" worktree list >&2
+    exit 1
+  fi
+  path="${match%%$'\t'*}"
+  branch="${match#*$'\t'}"
 
   git -C "$REPO_ROOT" worktree remove "$path" "$@"
 
-  if git -C "$REPO_ROOT" show-ref --verify --quiet "refs/heads/$branch"; then
+  if [[ -n "$branch" ]]; then
     read -r -p "Delete local branch '$branch' too? [y/N] " yn
     [[ "$yn" =~ ^[Yy]$ ]] && git -C "$REPO_ROOT" branch -D "$branch"
   fi
