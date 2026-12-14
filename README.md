@@ -92,6 +92,7 @@ into the new one, so local secrets/DB creds work immediately:
 ```sh
 wt new feature-x        # branches off main into ../<repo>-worktrees/feature-x, copies .env in
 wt new feature-x dev    # branch off dev instead of main
+wt env                  # copy .env into the current dir (e.g. a worktree opened some other way)
 wt ls                   # list worktrees
 wt rm feature-x         # remove the worktree, offers to delete the branch too
 ```

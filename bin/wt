@@ -6,7 +6,11 @@
 # local secrets/DB creds are there from the start.
 set -euo pipefail
 
-REPO_ROOT="$(git rev-parse --show-toplevel)"
+# --git-common-dir resolves to the *main* repo's .git even when run from
+# inside a linked worktree, so REPO_ROOT (and therefore env-file sourcing)
+# is correct whether `wt` is invoked from the main repo or from a worktree
+# someone opened some other way (e.g. herdr's own worktree flow).
+REPO_ROOT="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")"
 REPO_NAME="$(basename "$REPO_ROOT")"
 WORKTREE_ROOT="$(dirname "$REPO_ROOT")/${REPO_NAME}-worktrees"
 
@@ -17,6 +21,9 @@ Usage:
                                  branching from [base-ref] (default: main) if
                                  <branch> doesn't exist yet. Copies in any
                                  untracked .env-style files from the repo.
+  wt env [path]                 Copy untracked .env-style files from the repo
+                                 into [path] (default: current directory).
+                                 Useful for a worktree opened some other way.
   wt rm <branch> [-f]          Remove the worktree for <branch> (and prompt
                                  to delete the branch too). -f forces removal
                                  even with uncommitted changes.
@@ -65,6 +72,12 @@ cmd_new() {
   echo "  cd $path"
 }
 
+cmd_env() {
+  local dest="${1:-.}"
+  [[ -d "$dest" ]] || { echo "No such directory: $dest" >&2; exit 1; }
+  copy_env_files "$(cd "$dest" && pwd)"
+}
+
 cmd_rm() {
   local branch="${1:?usage: wt rm <branch> [-f]}"
   shift || true
@@ -85,6 +98,7 @@ cmd_ls() {
 
 case "${1:-}" in
   new) shift; cmd_new "$@" ;;
+  env) shift; cmd_env "$@" ;;
   rm)  shift; cmd_rm "$@" ;;
   ls)  shift; cmd_ls "$@" ;;
   *) usage; exit 1 ;;
