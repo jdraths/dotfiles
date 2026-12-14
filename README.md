@@ -83,6 +83,19 @@ Already have an SSH key registered on that account? `git identity add` lets you 
 Every repo under `~/code/work/` then commits and pushes as that account automatically.
 Identity details stay on the machine (`~/.gitconfig`, `~/.gitconfig.d/`), not in this repo.
 
+## Git worktrees
+
+`git worktree` only checks out tracked files, so a new worktree never gets your `.env`. `wt` wraps
+worktree create/remove and copies any untracked `.env`-style file (wherever it lives in the repo)
+into the new one, so local secrets/DB creds work immediately:
+
+```sh
+wt new feature-x        # branches off main into ../<repo>-worktrees/feature-x, copies .env in
+wt new feature-x dev    # branch off dev instead of main
+wt ls                   # list worktrees
+wt rm feature-x         # remove the worktree, offers to delete the branch too
+```
+
 ## Privacy (this repo is public)
 
 Nothing machine-specific or private is ever stored here:
