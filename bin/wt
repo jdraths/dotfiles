@@ -25,16 +25,25 @@ EOF
 }
 
 copy_env_files() {
-  local dest="$1" f rel
-  while IFS= read -r -d '' f; do
-    rel="${f#"$REPO_ROOT"/}"
-    git -C "$REPO_ROOT" ls-files --error-unmatch -- "$rel" >/dev/null 2>&1 && continue  # tracked (e.g. .env.example) — skip
+  local dest="$1" rel
+  # Pathspecs without "**/" only match at repo-root depth, so each pattern
+  # needs both forms. Two ls-files passes because --ignored alone only shows
+  # files an actual .gitignore rule covers (e.g. root .env) and misses
+  # untracked-but-not-ignored nested ones (e.g. a per-app .env nobody bothered
+  # to gitignore); plain --others without --ignored misses the former. The
+  # union is every untracked env-looking file, while --exclude-standard keeps
+  # git from walking into node_modules/.venv/dist/etc for the common case.
+  local patterns=('.env' '.env.*' '*.env' '**/.env' '**/.env.*' '**/*.env')
+  while IFS= read -r rel; do
+    [[ -n "$rel" ]] || continue
     mkdir -p "$dest/$(dirname "$rel")"
-    cp "$f" "$dest/$rel"
+    cp "$REPO_ROOT/$rel" "$dest/$rel"
     echo "Copied $rel -> $dest/$rel"
-  done < <(find "$REPO_ROOT" \
-      \( -name node_modules -o -name .venv -o -name venv -o -name .git -o -name dist -o -name build -o -name .next -o -name __pycache__ \) -prune -o \
-      -type f \( -iname '.env' -o -iname '.env.*' -o -iname '*.env' \) -print0)
+  done < <(
+    { git -C "$REPO_ROOT" ls-files --others --exclude-standard -- "${patterns[@]}"
+      git -C "$REPO_ROOT" ls-files --others --ignored --exclude-standard -- "${patterns[@]}"
+    } | sort -u
+  )
 }
 
 cmd_new() {
